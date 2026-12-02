@@ -9,14 +9,14 @@
   </head>
   <body>
     <div id="unity-container" class="unity-desktop">
-      <canvas id="unity-canvas" width=960 height=600 tabindex="-1"></canvas>
+      <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
       <div id="unity-loading-bar">
         <div id="unity-logo"></div>
         <div id="unity-progress-bar-empty">
           <div id="unity-progress-bar-full"></div>
         </div>
       </div>
-      <div id="unity-warning"> </div>
+      <div id="unity-warning"></div>
       <div id="unity-footer">
         <div id="unity-webgl-logo"></div>
         <div id="unity-fullscreen-button"></div>
@@ -24,45 +24,38 @@
       </div>
     </div>
     <script>
+      const container = document.querySelector("#unity-container");
+      const canvas = document.querySelector("#unity-canvas");
+      const loadingBar = document.querySelector("#unity-loading-bar");
+      const progressBarFull = document.querySelector("#unity-progress-bar-full");
+      const fullscreenButton = document.querySelector("#unity-fullscreen-button");
+      const warningBanner = document.querySelector("#unity-warning");
 
-      var container = document.querySelector("#unity-container");
-      var canvas = document.querySelector("#unity-canvas");
-      var loadingBar = document.querySelector("#unity-loading-bar");
-      var progressBarFull = document.querySelector("#unity-progress-bar-full");
-      var fullscreenButton = document.querySelector("#unity-fullscreen-button");
-      var warningBanner = document.querySelector("#unity-warning");
-
-      // Shows a temporary message banner/ribbon for a few seconds, or
-      // a permanent error message on top of the canvas if type=='error'.
-      // If type=='warning', a yellow highlight color is used.
-      // Modify or remove this function to customize the visually presented
-      // way that non-critical warnings and error messages are presented to the
-      // user.
-      function unityShowBanner(msg, type) {
-        function updateBannerVisibility() {
-          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
-        }
-        var div = document.createElement('div');
-        div.innerHTML = msg;
+      function unityShowBanner(message, type) {
+        const updateBannerVisibility = () => {
+          warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+        };
+        const div = document.createElement("div");
+        div.textContent = message;
         warningBanner.appendChild(div);
-        if (type == 'error') div.style = 'background: red; padding: 10px;';
-        else {
-          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
-          setTimeout(function() {
-            warningBanner.removeChild(div);
+        if (type === "error") {
+          div.style = "background: red; padding: 10px; color: white;";
+        } else {
+          if (type === "warning") div.style = "background: yellow; padding: 10px;";
+          setTimeout(() => {
+            div.remove();
             updateBannerVisibility();
           }, 5000);
         }
         updateBannerVisibility();
       }
 
-      var buildUrl = "Build";
-      var loaderUrl = buildUrl + "/HTML5-Verified.loader.js";
-      var config = {
-        dataUrl: buildUrl + "/HTML5-Verified.data",
-        frameworkUrl: buildUrl + "/HTML5-Verified.framework.js",
-        codeUrl: buildUrl + "/HTML5-Verified.wasm",
-        symbolsUrl: buildUrl + "/HTML5-Verified.symbols.json",
+      const buildUrl = "Build";
+      const loaderUrl = `${buildUrl}/HTML5-Verified.loader.js`;
+      const config = {
+        // dataUrl and codeUrl are set to Blob URLs after the split files are joined.
+        frameworkUrl: `${buildUrl}/HTML5-Verified.framework.js`,
+        symbolsUrl: `${buildUrl}/HTML5-Verified.symbols.json`,
         streamingAssetsUrl: "StreamingAssets",
         companyName: "HGSoft",
         productName: "Casualties Unknown Mobile",
@@ -70,63 +63,78 @@
         showBanner: unityShowBanner,
       };
 
-      // By default, Unity keeps WebGL canvas render target size matched with
-      // the DOM size of the canvas element (scaled by window.devicePixelRatio)
-      // Set this to false if you want to decouple this synchronization from
-      // happening inside the engine, and you would instead like to size up
-      // the canvas DOM size and WebGL render target sizes yourself.
-      // config.matchWebGLToCanvasSize = false;
-
-      // If you would like all file writes inside Unity Application.persistentDataPath
-      // directory to automatically persist so that the contents are remembered when
-      // the user revisits the site the next time, uncomment the following line:
-      // config.autoSyncPersistentDataPath = true;
-      // This autosyncing is currently not the default behavior to avoid regressing
-      // existing user projects that might rely on the earlier manual
-      // JS_FileSystem_Sync() behavior, but in future Unity version, this will be
-      // expected to change.
-
       if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        // Mobile device style: fill the whole browser client area with the game canvas:
-
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
-        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        document.getElementsByTagName('head')[0].appendChild(meta);
+        const meta = document.createElement("meta");
+        meta.name = "viewport";
+        meta.content = "width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes";
+        document.head.appendChild(meta);
         container.className = "unity-mobile";
         canvas.className = "unity-mobile";
-
-        // To lower canvas resolution on mobile devices to gain some
-        // performance, uncomment the following line:
-        // config.devicePixelRatio = 1;
-
-
       } else {
-        // Desktop style: Render the game canvas in a window that can be maximized to fullscreen:
-
         canvas.style.width = "960px";
         canvas.style.height = "600px";
       }
 
-      loadingBar.style.display = "block";
+      // Fetch each part in order and expose the combined binary as a same-origin
+      // object URL, which Unity's loader can consume like the original file.
+      async function joinParts(filename, partSuffixes, mimeType, onPartLoaded) {
+        const parts = [];
+        for (const suffix of partSuffixes) {
+          const response = await fetch(`${buildUrl}/${filename}.part${suffix}`);
+          if (!response.ok) {
+            throw new Error(`Could not load ${filename}.part${suffix} (HTTP ${response.status})`);
+          }
+          parts.push(await response.blob());
+          onPartLoaded();
+        }
+        return URL.createObjectURL(new Blob(parts, { type: mimeType }));
+      }
 
-      var script = document.createElement("script");
-      script.src = loaderUrl;
-      script.onload = () => {
-        createUnityInstance(canvas, config, (progress) => {
-          progressBarFull.style.width = 100 * progress + "%";
-              }).then((unityInstance) => {
-                loadingBar.style.display = "none";
-                fullscreenButton.onclick = () => {
-                  unityInstance.SetFullscreen(1);
-                };
-              }).catch((message) => {
-                alert(message);
-              });
-            };
+      async function startUnity() {
+        loadingBar.style.display = "block";
+        let dataUrl;
+        let codeUrl;
+        let loadedParts = 0;
+        const totalParts = 5;
+        const partLoaded = () => {
+          loadedParts += 1;
+          // Reserve the last 80% of the bar for Unity's own startup progress.
+          progressBarFull.style.width = `${20 * loadedParts / totalParts}%`;
+        };
 
-      document.body.appendChild(script);
+        try {
+          [dataUrl, codeUrl] = await Promise.all([
+            joinParts("HTML5-Verified.data", ["aa", "ab", "ac"], "application/octet-stream", partLoaded),
+            joinParts("HTML5-Verified.wasm", ["aa", "ab"], "application/wasm", partLoaded),
+          ]);
+          config.dataUrl = dataUrl;
+          config.codeUrl = codeUrl;
 
+          await new Promise((resolve, reject) => {
+            const loaderScript = document.createElement("script");
+            loaderScript.src = loaderUrl;
+            loaderScript.onload = resolve;
+            loaderScript.onerror = () => reject(new Error(`Could not load Unity loader: ${loaderUrl}`));
+            document.body.appendChild(loaderScript);
+          });
+
+          const unityInstance = await createUnityInstance(canvas, config, (progress) => {
+            progressBarFull.style.width = `${20 + 80 * progress}%`;
+          });
+          loadingBar.style.display = "none";
+          fullscreenButton.onclick = () => unityInstance.SetFullscreen(1);
+          // Unity has consumed both binaries by the time initialization resolves.
+          URL.revokeObjectURL(dataUrl);
+          URL.revokeObjectURL(codeUrl);
+        } catch (error) {
+          console.error("Unity startup failed:", error);
+          unityShowBanner(`Unable to start the game: ${error.message}`, "error");
+          if (dataUrl) URL.revokeObjectURL(dataUrl);
+          if (codeUrl) URL.revokeObjectURL(codeUrl);
+        }
+      }
+
+      startUnity();
     </script>
   </body>
 </html>
